@@ -79,8 +79,17 @@ const FIXTURE: &str = include_str!(concat!(
 const ADAPTERS_MOD: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/adapters/mod.rs"));
 
-/// The README — the exit gate's own literal greps.
-const README: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"));
+/// The Known limitations wiki page — the exit gate's own literal greps.
+const LIMITATIONS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/wiki/Known-Limitations.md"
+));
+
+/// The How It Works wiki page — the niri section's literal greps.
+const HOW_IT_WORKS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/wiki/How-It-Works.md"
+));
 
 /// The lifecycle target whose count is pinned at nine (the mechanical half of that constraint).
 const DAEMON_LIFECYCLE: &str = include_str!(concat!(
@@ -492,23 +501,23 @@ fn daemon_lifecycle_declares_exactly_ten_tests() {
 #[test]
 fn the_readme_exit_gate_holds() {
     assert!(
-        README.contains("## Known limitations"),
+        LIMITATIONS.contains("## Known limitations"),
         "🔴 mutation: the `## Known limitations` heading (capital K, lowercase l) dropped or \
-         re-cased. The roadmap's exit gate greps `known limitations` case-SENSITIVELY"
+         re-cased in wiki/Known-Limitations.md"
     );
     assert!(
-        !README.contains("## Known Limitations"),
+        !LIMITATIONS.contains("## Known Limitations"),
         "the heading's casing is load-bearing: `grep -c 'known limitations'` must return 1, and a \
          capital-L spelling would silently return 0"
     );
-    let lower = README
+    let lower = LIMITATIONS
         .lines()
         .filter(|l| l.contains("known limitations"))
         .count();
     assert_eq!(
         lower, 1,
-        "🔴 mutation: a second lowercase `known limitations` line in README.md. The exit gate's \
-         own command must return exactly 1"
+        "🔴 mutation: a second lowercase `known limitations` line in wiki/Known-Limitations.md. \
+         The literal must appear on exactly one line"
     );
 
     let needles = [
@@ -518,12 +527,15 @@ fn the_readme_exit_gate_holds() {
         "applied, not verifiable (niri reports no CTM read-back)",
         "docs/niri-backend.md",
     ];
-    let missing: Vec<&&str> = needles.iter().filter(|n| !README.contains(**n)).collect();
+    let missing: Vec<&&str> = needles
+        .iter()
+        .filter(|n| !HOW_IT_WORKS.contains(**n))
+        .collect();
     assert!(
         missing.is_empty(),
-        "🔴 mutation: a niri sentence dropped from the README. The exit gate's literal greps must \
-         find the section heading, the socket, the fork requirement, the BACKEND-9 literal and the \
-         contract-doc pointer; missing {missing:?}"
+        "🔴 mutation: a niri sentence dropped from wiki/How-It-Works.md. The literal greps must \
+         find the section heading, the socket, the fork requirement, the no-read-back literal and \
+         the contract-doc pointer; missing {missing:?}"
     );
 }
 

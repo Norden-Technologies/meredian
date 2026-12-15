@@ -1,0 +1,204 @@
+## Output Selection
+
+A selector (an output name you wrote, e.g. `DP-1`) is resolved against the live
+output set through a fixed, ordered chain. Each output carries a **selector
+quality**, decided by the compositor and reported verbatim:
+
+| Quality | How it arises |
+|---|---|
+| `Stable` | a `wl_output` **v4** `name` *and* `description` pair was received |
+| `BestEffort` | only one arrived, or they disagreed with each other |
+| `Index` | the output bound **below** `wl_output` v4, so neither event exists |
+
+The chain, in order:
+
+1. **`wl_output` v4 `name`** — the compositor's own handle (e.g. `DP-1`,
+   `HDMI-A-1`), and the only source trusted for a `Stable` or `BestEffort`
+   output.
+2. **`wl_output` v4 `description`** — the human string ("Dell U2723QE 27\""),
+   tried only after every name. Two monitors of the same model share it, so it
+   can name neither of them.
+3. **The `wl_registry` global name** — the index the compositor itself
+   assigned. This is the last resort, and it is the *only* way an `Index`
+   output may be selected: a below-v4 bind has no name, so anything pretending
+   to be one is a fabrication, and matching it would silently tint the wrong
+   screen.
+
+An `Index` output's name therefore never matches. An empty (or whitespace-only)
+selector means **all** outputs. A selector that matches **nothing** also falls
+back to all outputs — but says so, once, on stderr:
+
+```text
+meredian: at startup, output selector 'DP-99' matched 0 of 3 live outputs; tinting ALL 3 outputs until the selector resolves
+```
+
+That warning is **event-driven, never per frame**: it fires at startup and again
+whenever the resolved output set changes (a monitor hotplugging, or a change of
+selector), and it latches until the selector resolves. A per-frame warning would
+meet journald's rate limiting and *disappear* — taking with it the one line that
+would have told you why nothing got tinted.
+
+**Selectors are best-effort and never guaranteed.** The `wl_output` v4 `name` event's own
+specification says these names are *not guaranteed to be persistent across sessions*, and they
+are *not necessarily a DRM connector name* — a compositor may report a different string after a
+reboot, and the string need not match any `/sys/class/drm` connector. A selector is therefore a
+request resolved against what the compositor reports *now*: the chain above is the fallback, and
+a match at a lower step prints a warning naming the selector and the output it matched.
+
+## Selecting Outputs
+
+Which monitors get tinted is decided by the `[outputs]` table. It is optional, and
+an absent table means the same thing as an empty one.
+
+```toml
+[outputs]
+include = ["DP-1", "HDMI-A-1"]   # the outputs to tint
+exclude = ["eDP-1"]              # the outputs to leave alone
+```
+
+- **An empty `include` selects every output** — and it never means "no output". A
+  file with no `[outputs]` table at all, an empty `[outputs]`, and
+  `include = []` are the same configuration, and all three tint everything. The
+  reading where an empty list means *nothing* is the one footgun this table
+  refuses: it would leave every monitor neutral with no error and no warning.
+- **An unknown name warns loudly and falls back to all outputs.** It does not
+  error and it does not silently tint nothing: the daemon prints the warning
+  above, keeps printing it whenever the resolved set changes, and tints every
+  output until the name resolves.
+- **`exclude` subtracts** from whatever `include` selected, and it is the only way
+  to name an output *without* selecting it — so `exclude` on its own means
+  "everything except that one". An `exclude` entry that matches nothing is
+  ignored rather than reported, because a monitor that is not plugged in right
+  now is the normal case.
+- **The result is reported in ascending registry-name order**, the same order the
+  compositor enumerates outputs in, so two runs on the same topology select the
+  identical set and a report is diffable.
+
+Each entry goes through the same resolution chain above, so `exclude = ["Dell
+U2723QE 27\""]` works and so does `exclude = ["3"]` — and the step that answered
+is reported, so a match by description or by registry index is visible rather
+than laundered into a name. `meredian check-config` prints the selection it
+parsed, without needing a compositor:
+
+```console
+$ meredian check-config config.toml
+meredian: config.toml is valid
+meredian: [outputs] include is empty, so every output is selected — and an empty include never means "no output"; exclude (none)
+```
+
+**The selection decides what is written.** `include`/`exclude` have pixel effect:
+the resolved set decides each output's payload — the outputs you named receive the
+tint target and every other live output receives the **identity matrix**, inside
+one commit. An excluded monitor stays neutral because identity is *written* to it,
+never because a commit omitted it: Hyprland resets any output a frame does not set,
+which is exactly why meredian writes every live output every time.
+`meredian outputs` reports the resolved set per output; confirming on pixels that
+a *named* monitor tints while another stays neutral is a hardware step — it needs
+a real Hyprland session with a CTM-capable GPU:
+
+```sh
+printf '[outputs]\ninclude = ["DP-1"]\n' > /tmp/one.toml
+meredian run --config /tmp/one.toml &
+sleep 20; hyprctl monitors -j | jq -r '.[] | "\(.name) ctm=\(.ctm)"'
+# EXPECT: DP-1 carries the tint; EVERY other output carries the identity matrix.
+```
+
+`meredian outputs` reports which step each output resolved by and its selector
+quality, so you can check a name against what the compositor says
+(`hyprctl monitors -j` on Hyprland) rather than trust this table.
+
+### Mirrored monitors are tinted as a pair
+
+Two monitors can be made to mirror each other — Hyprland's `hyprctl monitors -j`
+reports it as `"mirrorOf": <name>` on the mirroring side. A mirrored pair shares
+**one CRTC**, so there is exactly one colour matrix to write for it and no picture
+in which half a mirror is tinted. Meredian therefore treats a mirror as a unit:
+
+- **Naming one member tints the pair.** `include = ["DP-1"]` on a pair
+  `DP-1`/`DP-2` resolves to both, and `meredian outputs` marks the monitor you did
+  not name as `by clone group` rather than pretending you selected it. This is how
+  a mirrored pair is tinted — you do not need to list both.
+- **Naming both members separately is refused.** `include = ["DP-1", "DP-2"]`
+  says the two halves are independently addressable, which no compositor can
+  honour, so `meredian run` exits **4** and names the group and both monitors —
+  *before* it writes a single pixel. That is a different error from a
+  configuration typo, and it is reported separately for that reason: the file is
+  syntactically fine.
+- **Mirroring is the compositor's report, not our guess.** Meredian reads it from
+  Hyprland's own tooling at enumeration, once, and never on the frame path. On a
+  compositor that reports no mirroring — or a host where the tooling is absent —
+  mirroring is simply **unknown**: nothing is invented, nothing is refused, and the
+  daemon says so on one line:
+
+  ```text
+  meredian: mirror validation was skipped: no compositor mirror source is available on this host, so mirroring is UNKNOWN and clone-group validation could not run. The configuration is ACCEPTED — a divergent clone request cannot be detected on a host with no mirror source, and meredian will not reject one on a guess
+  ```
+
+≈ **A mirrored pair both showing the tint has not been observed on real hardware.**
+This host runs niri, which mirrors nothing and advertises no colour protocol, so
+that half remains a hardware test.
+
+### Amendment: the `xdg_output_v1` step is deliberately absent
+
+An earlier description of this chain included a second step,
+`zxdg_output_v1.name`, between the `wl_output` name and the description. **That
+step was removed, and this paragraph records it rather than letting the table
+above quietly shrink.** Upstream deprecated the event in favour of
+`wl_output.name` (`deprecated-since="3"` in `xdg-output-unstable-v1.xml` of the
+`wayland-protocols` version in this project's lock graph), and this repository
+depends on `wayland-protocols` for nothing else — so adding it back would mean a
+new dependency for a path upstream itself points away from. `wl_output` v4 is
+therefore the authoritative connector-name source, and its `description` and the
+registry index are the whole fallback ladder.
+
+**The shipped chain labels are `name` / `description` / `index`** — three, not
+four; there is no `zxdg_output_v1` step. `meredian outputs` prints exactly these
+words in its `RESOLVED-BY` column.
+
+### Reading the report: `meredian outputs`
+
+`meredian outputs` lists **every live output** with the name it resolved by, its
+selector quality, and what the current selection does with it:
+
+```console
+$ meredian outputs            # with [outputs] include = ["DP-1"] on a DP-1/DP-2 mirror
+NAME                  QUALITY     RESOLVED-BY  STATE     MIRROR
+DP-1                  Stable      name         selected  group=DP-1
+DP-2                  Stable      clone-group  selected  group=DP-1
+HDMI-A-1              Stable      name         identity
+```
+
+- **`RESOLVED-BY`** names the chain step: `name`, `description` or `index` — the
+  shipped labels recorded in the amendment above. A **selected** row can also
+  read `all` (the selection is everything, so no chain step answered) or
+  `clone-group` (a mirror's other half joined the set), so a row never claims a
+  selector answered when none did.
+- **`STATE`** is `selected` (the row is a tint target) or `identity`.
+- **`MIRROR`** prints `group=<name>` when the compositor reports the output in a
+  clone group, and **nothing** otherwise — never `none`, because "not known to be
+  mirrored" is not the same claim as "not mirrored".
+- An output bound **below `wl_output` v4** has no name event to receive, so its
+  row reads `registry-N` — the `wl_registry` global name it *can* be selected by —
+  and never a fabricated connector name.
+
+The report is derived from the same live enumeration the daemon uses (the same
+`wl_output` binds and the same identity derivation), so it cannot disagree with
+what the daemon sees, and it makes **no CTM request** — it is a report, not a
+filter, and it works on compositors that cannot be tinted at all. It needs **no
+daemon**: the selection state is resolved from the default config path (the same
+file `meredian run` reads when no `--config` is given) against the live outputs.
+
+- `--json` prints the same rows as one JSON array of objects for scripts
+  (`name` is `null` for a below-v4 bind, with `registry_name` carrying the
+  handle; `quality` and `resolution` are lowercase strings).
+- `--width <n>` sets a **minimum** width for the name column; a longer name
+  widens the column rather than being truncated.
+
+Exit codes: **0** on a successful report; **2** when there is nothing to
+enumerate (no compositor reachable) or for a usage error. This command talks to
+the compositor, never to the daemon, so the thin-client codes (`69`/`70`/`71`/`75`
+— see `meredian status --json`) never apply to it.
+
+≈ **Cross-checking against real Hyprland is a human step.** This host runs niri,
+so the `meredian outputs` / `hyprctl monitors -j` agreement has not been observed
+here.

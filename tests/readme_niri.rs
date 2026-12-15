@@ -30,8 +30,17 @@
 //! So the code's declaration is pinned here beside the doc's needle: changing
 //! EITHER side goes red.
 
-/// The README, as shipped.
-const README: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"));
+/// The How It Works wiki page, as shipped.
+const HOW_IT_WORKS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/wiki/How-It-Works.md"
+));
+
+/// The Known limitations wiki page, as shipped.
+const LIMITATIONS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/wiki/Known-Limitations.md"
+));
 
 /// The adapter's contract doc, as shipped.
 const DOC: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/niri-backend.md"));
@@ -88,7 +97,7 @@ fn missing<'a>(slice: &str, needles: &[&'a str]) -> Vec<&'a str> {
 
 #[test]
 fn the_readme_names_niri_as_supported_and_the_fork_requirement() {
-    let slice = section(README, NIRI_HEADING);
+    let slice = section(HOW_IT_WORKS, NIRI_HEADING);
     let needles = [
         "$NIRI_SOCKET",
         "requires a fork of",
@@ -113,7 +122,7 @@ fn the_readme_names_niri_as_supported_and_the_fork_requirement() {
 
 #[test]
 fn the_readme_carries_the_no_read_back_sentence() {
-    let slice = section(README, NIRI_HEADING);
+    let slice = section(HOW_IT_WORKS, NIRI_HEADING);
     let absent = missing(
         slice,
         &[
@@ -131,7 +140,7 @@ fn the_readme_carries_the_no_read_back_sentence() {
 
 #[test]
 fn the_readme_points_at_the_contract_doc() {
-    let slice = section(README, NIRI_HEADING);
+    let slice = section(HOW_IT_WORKS, NIRI_HEADING);
     assert!(
         slice.contains("docs/niri-backend.md"),
         "the README is an index and the doc is the contract: the niri section must link \
@@ -141,7 +150,7 @@ fn the_readme_points_at_the_contract_doc() {
 
 #[test]
 fn the_readme_states_the_budget_and_that_it_is_not_a_guarantee() {
-    let slice = section(README, NIRI_HEADING);
+    let slice = section(HOW_IT_WORKS, NIRI_HEADING);
     let absent = missing(
         slice,
         &["100 ms", "application budget, not a niri guarantee"],
@@ -155,7 +164,7 @@ fn the_readme_states_the_budget_and_that_it_is_not_a_guarantee() {
 
 #[test]
 fn the_known_limitations_section_keeps_phase_sevens_six_items_and_adds_niris() {
-    let slice = section(README, LIMITATIONS_HEADING);
+    let slice = section(LIMITATIONS, LIMITATIONS_HEADING);
 
     // Phase 7's six items, verbatim — never a total count, so a future addition
     // cannot fail this test.
@@ -298,7 +307,7 @@ fn the_doc_carries_the_backend_nine_literal_and_the_every_output_rule() {
     // The literal is the README's too — one spelling, two surfaces, so a reader who
     // follows the link sees the same sentence rather than a paraphrase.
     assert!(
-        section(README, NIRI_HEADING).contains(NO_READ_BACK_LITERAL),
+        section(HOW_IT_WORKS, NIRI_HEADING).contains(NO_READ_BACK_LITERAL),
         "the README's niri section and the doc must carry the SAME BACKEND-9 literal, verbatim"
     );
 }

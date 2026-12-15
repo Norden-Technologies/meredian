@@ -583,34 +583,34 @@ fn a_mirrored_pair_sharing_a_description_is_two_distinct_outputs() {
 /// be a sentence that stops preventing the footgun while still reading plausibly.
 #[test]
 fn the_docs_state_the_empty_include_rule_in_words_a_user_can_check() {
-    let readme = include_str!("../README.md");
+    let doc = include_str!("../wiki/Output-Selection.md");
 
     // ---- Half 1: the sentence is in the shipped documentation.
     assert!(
-        readme.contains("An empty `include` selects every output"),
-        "the README must state the empty-include rule in a form a user can verify; the exact \
-         sentence is what `meredian check-config` prints and what this test asserts"
+        doc.contains("An empty `include` selects every output"),
+        "wiki/Output-Selection.md must state the empty-include rule in a form a user can verify; \
+         the exact sentence is what `meredian check-config` prints and what this test asserts"
     );
     assert!(
-        readme.contains("never means \"no output\""),
+        doc.contains("never means \"no output\""),
         "…and it must state that an empty include NEVER means 'no output' — that is the footgun"
     );
     // The `[outputs]` table itself is documented, with both keys.
     for needle in ["[outputs]", "include = [", "exclude = ["] {
         assert!(
-            readme.contains(needle),
-            "the README must document the [outputs] surface ({needle:?})"
+            doc.contains(needle),
+            "wiki/Output-Selection.md must document the [outputs] surface ({needle:?})"
         );
     }
     // And the fallback rule, which is OUTPUTS-4's own headline.
     assert!(
-        readme.contains("An unknown name warns loudly and falls back to all outputs"),
+        doc.contains("An unknown name warns loudly and falls back to all outputs"),
         "OUTPUTS-4's rule must be in the docs too: an unknown name warns and falls back to all"
     );
 
     // ---- Half 2: the behaviour the sentence describes, from the SAME literals.
     //
-    // The empty include — including the absent-table form the README calls "the same thing as an
+    // The empty include — including the absent-table form the docs call "the same thing as an
     // empty one" — resolves to EVERY live output, never to none.
     let outputs = three_live_outputs();
     for doc in ["", "[outputs]\n", "[outputs]\ninclude = []\n"] {

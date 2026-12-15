@@ -30,8 +30,17 @@
 /// `src/backend.rs`, as shipped — the contract the next adapter inherits.
 const BACKEND: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/backend.rs"));
 
-/// `README.md`, as shipped — the user-facing half of the same policy.
-const README: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"));
+/// `wiki/How-It-Works.md`, as shipped — the user-facing half of the same policy.
+const HOW_IT_WORKS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/wiki/How-It-Works.md"
+));
+
+/// `wiki/Known-Limitations.md`, as shipped — the page the policy must not call home.
+const LIMITATIONS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/wiki/Known-Limitations.md"
+));
 
 /// The three numbers the policy is made of, each with the criterion it stands for, so a
 /// failure names which half of the policy was lost rather than saying "needle missing".
@@ -187,49 +196,53 @@ fn the_policy_is_on_the_ctm_backend_contract_itself() {
 
 #[test]
 fn the_readme_carries_the_same_policy_in_user_facing_prose() {
-    let missing = missing_needles(README);
+    let missing = missing_needles(HOW_IT_WORKS);
     assert!(
         missing.is_empty(),
-        "RESILIENCE-9: the README must carry the same three numbers as the contract, or the \
-         user-facing half can drift from the one the next adapter inherits; missing {missing:?}"
+        "RESILIENCE-9: the How It Works wiki page must carry the same three numbers as the \
+         contract, or the user-facing half can drift from the one the next adapter inherits; \
+         missing {missing:?}"
     );
 
-    // The README must say WHERE the authoritative copy lives, so a user who reads one and an
+    // The page must say WHERE the authoritative copy lives, so a user who reads one and an
     // adapter author who reads the other are pointed at the same text.
     assert!(
-        README.contains("CtmBackend") && README.contains("src/backend.rs"),
-        "the README's throttle paragraph must name the contract that carries the authoritative \
-         policy (`CtmBackend` in `src/backend.rs`)"
+        HOW_IT_WORKS.contains("CtmBackend") && HOW_IT_WORKS.contains("src/backend.rs"),
+        "the How It Works page's throttle paragraph must name the contract that carries the \
+         authoritative policy (`CtmBackend` in `src/backend.rs`)"
     );
 
     // …and the paragraph must be NAMED, for the same reason the contract's section is.
     assert!(
-        README.contains(README_LEAD),
-        "the README's throttle paragraph must carry its lead-in ({README_LEAD:?}) so it reads as \
-         one deliberate statement of the policy rather than stray numbers"
+        HOW_IT_WORKS.contains(README_LEAD),
+        "the How It Works page's throttle paragraph must carry its lead-in ({README_LEAD:?}) so \
+         it reads as one deliberate statement of the policy rather than stray numbers"
     );
 
     // Placement: the paragraph belongs in `## How It Works`, the user-facing explanation, and
-    // must not have landed inside `## Known limitations` (07-05's section, which describes what
-    // meredian CANNOT do rather than how a future backend behaves).
-    let how_it_works = README
-        .find("\n## How It Works")
+    // must not have landed in the Known limitations page (which describes what meredian CANNOT
+    // do rather than how a future backend behaves).
+    let how_it_works = HOW_IT_WORKS
+        .find("## How It Works")
         .expect("the How It Works heading exists");
-    let limitations = README
-        .find("\n## Known limitations")
-        .expect("the Known limitations heading exists");
-    let throttle = README.find("Throttle").expect("asserted above");
+    let throttle = HOW_IT_WORKS.find("Throttle").expect("asserted above");
     assert!(
-        how_it_works < throttle && throttle < limitations,
-        "the throttle paragraph belongs AFTER `## How It Works` opens and BEFORE \
-         `## Known limitations`; got how_it_works@{how_it_works}, throttle@{throttle}, \
-         limitations@{limitations}"
+        how_it_works < throttle,
+        "the throttle paragraph belongs AFTER `## How It Works` opens; got \
+         how_it_works@{how_it_works}, throttle@{throttle}"
+    );
+    assert!(
+        !LIMITATIONS.to_lowercase().contains("throttle"),
+        "the throttle policy belongs in How It Works, not in wiki/Known-Limitations.md"
     );
 }
 
 #[test]
 fn the_two_texts_cannot_state_a_different_throttle_rate() {
-    for (name, text) in [("src/backend.rs", BACKEND), ("README.md", README)] {
+    for (name, text) in [
+        ("src/backend.rs", BACKEND),
+        ("wiki/How-It-Works.md", HOW_IT_WORKS),
+    ] {
         // A contradictory ceiling, stated outright. `5 Hz` is not a rate this policy could ever
         // have meant, so its presence anywhere is a defect rather than a different number.
         assert!(

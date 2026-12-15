@@ -30,6 +30,12 @@ const HEADING: &str = "## Known limitations";
 /// The README, as shipped.
 const README: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/README.md"));
 
+/// The Known limitations wiki page, as shipped.
+const LIMITATIONS: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/wiki/Known-Limitations.md"
+));
+
 /// One needle per roadmap item, in the roadmap's order, each with the criterion it
 /// stands for so a failure names what broke.
 const NEEDLES: [(&str, &str); 6] = [
@@ -89,32 +95,32 @@ fn has_lux_token(text: &str) -> bool {
 #[test]
 fn the_readme_has_exactly_one_known_limitations_section() {
     assert!(
-        README.contains(HEADING),
-        "the README must carry the exact heading {HEADING:?}: the roadmap exit gate greps the \
-         case-sensitive literal `known limitations`, and the file is built around this heading's \
+        LIMITATIONS.contains(HEADING),
+        "the limitations page must carry the exact heading {HEADING:?}: the case-sensitive \
+         literal `known limitations` is load-bearing, and the file is built around this heading's \
          casing — see this module's doc comment"
     );
 
     // The exit gate's own literal, counted the way `grep -c` counts it: matching LINES.
-    let grep_count = README
+    let grep_count = LIMITATIONS
         .lines()
         .filter(|line| line.contains("known limitations"))
         .count();
     assert_eq!(
         grep_count, 1,
-        "`grep -c 'known limitations' README.md` must return 1 — the exit gate's own command, and \
-         the heading alone cannot satisfy it because its `Known` is capitalised"
+        "`grep -c 'known limitations' wiki/Known-Limitations.md` must return 1, and the heading \
+         alone cannot satisfy it because its `Known` is capitalised"
     );
     // …and as occurrences, so one line carrying the phrase twice is not mistaken for one mention.
     assert_eq!(
-        README.matches("known limitations").count(),
+        LIMITATIONS.matches("known limitations").count(),
         1,
-        "the all-lowercase literal must appear exactly once — it is the exit gate's own needle"
+        "the all-lowercase literal must appear exactly once in the limitations page"
     );
     // …and case-insensitively exactly TWICE: the heading plus that one mention. A second section
     // anywhere in the file would push this to 3 and must not pass unnoticed.
     assert_eq!(
-        README.to_lowercase().matches("known limitations").count(),
+        LIMITATIONS.to_lowercase().matches("known limitations").count(),
         2,
         "one `## Known limitations` heading plus one lowercase mention; a second section would \
          make this 3"
@@ -123,22 +129,24 @@ fn the_readme_has_exactly_one_known_limitations_section() {
     // Order: Output Selection → Known limitations → Status, so the reading order is
     // what it does → how to select outputs → what it cannot do → status/license.
     let selection = README
-        .find("\n## Output Selection")
-        .expect("the Output Selection heading exists");
-    let limitations = README.find(HEADING).expect("asserted above");
+        .find("wiki/Output-Selection.md")
+        .expect("the README links the Output Selection wiki page");
+    let limitations = README
+        .find("wiki/Known-Limitations.md")
+        .expect("the README links the Known limitations wiki page");
     let status = README
         .find("\n## Status")
         .expect("the Status heading exists");
     assert!(
         selection < limitations && limitations < status,
-        "the section belongs AFTER `## Output Selection` and BEFORE `## Status`; got \
+        "the wiki links belong AFTER `wiki/Output-Selection.md` and BEFORE `## Status`; got \
          selection@{selection}, limitations@{limitations}, status@{status}"
     );
 }
 
 #[test]
 fn the_known_limitations_section_covers_the_six_roadmap_items() {
-    let slice = section(README);
+    let slice = section(LIMITATIONS);
     let missing = missing_needles(slice);
     assert!(
         missing.is_empty(),
@@ -190,26 +198,28 @@ fn the_known_limitations_section_covers_the_six_roadmap_items() {
 fn the_readme_cites_no_unverifiable_tool() {
     // Q-20: these tools could not be verified in research, so the README must not cite them —
     // not even to say they are absent.
-    for banned in ["gamma-ray", "gamma-watcher"] {
+    for (name, text) in [("README.md", README), ("wiki/Known-Limitations.md", LIMITATIONS)] {
+        for banned in ["gamma-ray", "gamma-watcher"] {
+            assert!(
+                !text.contains(banned),
+                "Q-20: {banned:?} is unverifiable and must not be cited anywhere in {name}"
+            );
+        }
+
+        // `lux` is checked as a TOKEN, not a substring: `flux` and `luxury` must not trip the
+        // check, and a real token must not hide behind punctuation. Controls prove the predicate
+        // can go both ways, so this assertion is not a check that cannot fail.
         assert!(
-            !README.contains(banned),
-            "Q-20: {banned:?} is unverifiable and must not be cited anywhere in the README"
+            has_lux_token("see lux here"),
+            "positive control: the tokenizer must find a real `lux`"
+        );
+        assert!(
+            !has_lux_token("flux and luxury"),
+            "negative control: substrings are not tokens"
+        );
+        assert!(
+            !has_lux_token(text),
+            "Q-20: `lux` must not appear as a token anywhere in {name}"
         );
     }
-
-    // `lux` is checked as a TOKEN, not a substring: `flux` and `luxury` must not trip the check,
-    // and a real token must not hide behind punctuation. Controls prove the predicate can go both
-    // ways, so this assertion is not a check that cannot fail.
-    assert!(
-        has_lux_token("see lux here"),
-        "positive control: the tokenizer must find a real `lux`"
-    );
-    assert!(
-        !has_lux_token("flux and luxury"),
-        "negative control: substrings are not tokens"
-    );
-    assert!(
-        !has_lux_token(README),
-        "Q-20: `lux` must not appear as a token anywhere in the README"
-    );
 }

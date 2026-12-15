@@ -456,15 +456,15 @@ fn a_below_v4_and_best_effort_identity_are_announced_by_their_labels() {
 #[test]
 fn the_docs_state_selectors_are_best_effort_and_quote_the_spec() {
     // ---- Half 1: the sentences are in the shipped documentation, verbatim.
-    let readme = include_str!("../README.md");
+    let doc = include_str!("../wiki/Output-Selection.md");
     for needle in [
         "best-effort and never guaranteed",
         "not guaranteed to be persistent across sessions",
         "not necessarily a DRM connector name",
     ] {
         assert!(
-            readme.contains(needle),
-            "README.md must state {needle:?} — the Output Selection section's own words"
+            doc.contains(needle),
+            "wiki/Output-Selection.md must state {needle:?} — the Output Selection page's own words"
         );
     }
 
@@ -485,7 +485,8 @@ fn the_docs_state_selectors_are_best_effort_and_quote_the_spec() {
     let observed = warning.chain_state().to_vec();
     assert!(
         !observed.is_empty(),
-        "the README promises 'a match at a lower step prints a warning'; the machinery must hold one"
+        "the Output Selection page promises 'a match at a lower step prints a warning'; the \
+         machinery must hold one"
     );
     assert_eq!(
         observed,
