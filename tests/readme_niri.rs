@@ -31,10 +31,8 @@
 //! EITHER side goes red.
 
 /// The How It Works wiki page, as shipped.
-const HOW_IT_WORKS: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/wiki/How-It-Works.md"
-));
+const HOW_IT_WORKS: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/wiki/How-It-Works.md"));
 
 /// The Known limitations wiki page, as shipped.
 const LIMITATIONS: &str = include_str!(concat!(

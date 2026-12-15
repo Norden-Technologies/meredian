@@ -120,7 +120,10 @@ fn the_readme_has_exactly_one_known_limitations_section() {
     // …and case-insensitively exactly TWICE: the heading plus that one mention. A second section
     // anywhere in the file would push this to 3 and must not pass unnoticed.
     assert_eq!(
-        LIMITATIONS.to_lowercase().matches("known limitations").count(),
+        LIMITATIONS
+            .to_lowercase()
+            .matches("known limitations")
+            .count(),
         2,
         "one `## Known limitations` heading plus one lowercase mention; a second section would \
          make this 3"
@@ -198,7 +201,10 @@ fn the_known_limitations_section_covers_the_six_roadmap_items() {
 fn the_readme_cites_no_unverifiable_tool() {
     // Q-20: these tools could not be verified in research, so the README must not cite them —
     // not even to say they are absent.
-    for (name, text) in [("README.md", README), ("wiki/Known-Limitations.md", LIMITATIONS)] {
+    for (name, text) in [
+        ("README.md", README),
+        ("wiki/Known-Limitations.md", LIMITATIONS),
+    ] {
         for banned in ["gamma-ray", "gamma-watcher"] {
             assert!(
                 !text.contains(banned),

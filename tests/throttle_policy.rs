@@ -31,10 +31,8 @@
 const BACKEND: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/backend.rs"));
 
 /// `wiki/How-It-Works.md`, as shipped — the user-facing half of the same policy.
-const HOW_IT_WORKS: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/wiki/How-It-Works.md"
-));
+const HOW_IT_WORKS: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/wiki/How-It-Works.md"));
 
 /// `wiki/Known-Limitations.md`, as shipped — the page the policy must not call home.
 const LIMITATIONS: &str = include_str!(concat!(

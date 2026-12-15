@@ -86,10 +86,8 @@ const LIMITATIONS: &str = include_str!(concat!(
 ));
 
 /// The How It Works wiki page — the niri section's literal greps.
-const HOW_IT_WORKS: &str = include_str!(concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/wiki/How-It-Works.md"
-));
+const HOW_IT_WORKS: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/wiki/How-It-Works.md"));
 
 /// The lifecycle target whose count is pinned at nine (the mechanical half of that constraint).
 const DAEMON_LIFECYCLE: &str = include_str!(concat!(
