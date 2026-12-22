@@ -94,6 +94,25 @@ impl Record {
     }
 }
 
+/// A deliberately planted defect for the commit-shape gate, below.
+///
+/// `None` is the healthy backend every other test in this file uses, so the same type and the
+/// same code path express "correct" and "broken" and the difference is one field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Fault {
+    /// The real shape: every live output written once, ascending, selection decides the payload.
+    #[default]
+    None,
+    /// The classic bug: the last live output is omitted and left to the compositor's reset.
+    DropLastWrite,
+    /// A selected output receives IDENTITY: the tint silently missing on one monitor.
+    IdentityForSelected,
+    /// The complement receives the tint: a monitor the user excluded warms anyway.
+    TintForComplement,
+    /// Same writes, wrong order: every index-based consumer reads the wrong output.
+    ReverseWrites,
+}
+
 /// A `CtmBackend` that OWNS its output list (so `outputs()` can hand out a borrow) and pushes
 /// one [`Commit`] into a record the test holds, on every `apply`.
 struct WitnessBackend {
@@ -101,6 +120,8 @@ struct WitnessBackend {
     record: Arc<Mutex<Record>>,
     events_tx: Sender<BackendEvent>,
     events_rx: Option<Receiver<BackendEvent>>,
+    /// The planted defect, `None` for every existing test.
+    fault: Fault,
 }
 
 impl WitnessBackend {
@@ -111,7 +132,15 @@ impl WitnessBackend {
             record,
             events_tx,
             events_rx: Some(events_rx),
+            fault: Fault::None,
         }
+    }
+
+    /// Plant one defect. The backend still reports success, which is exactly the hazard: a
+    /// broken write that returns `Ok` is only caught by a gate on the RECORD.
+    fn with_fault(mut self, fault: Fault) -> Self {
+        self.fault = fault;
+        self
     }
 }
 
@@ -133,7 +162,7 @@ impl CtmBackend for WitnessBackend {
         }
         let payload = S24_8.encode(&frame.matrix);
         let identity = S24_8.encode(&Mat3::IDENTITY);
-        let writes: Vec<(u32, [i32; 9])> = self
+        let mut writes: Vec<(u32, [i32; 9])> = self
             .outputs
             .iter()
             .map(|o| {
@@ -147,6 +176,29 @@ impl CtmBackend for WitnessBackend {
                 )
             })
             .collect();
+        // The planted defects, applied to the SAME record the gate reads. The backend still
+        // returns Ok, like the real bugs these stand in for.
+        match self.fault {
+            Fault::None => {}
+            Fault::DropLastWrite => {
+                writes.pop();
+            }
+            Fault::IdentityForSelected => {
+                for (id, payload) in &mut writes {
+                    if selected.contains(id) {
+                        *payload = identity;
+                    }
+                }
+            }
+            Fault::TintForComplement => {
+                for (id, write) in &mut writes {
+                    if !selected.contains(id) {
+                        *write = S24_8.encode(&frame.matrix);
+                    }
+                }
+            }
+            Fault::ReverseWrites => writes.reverse(),
+        }
         self.record
             .lock()
             .expect("the record mutex is never poisoned")
@@ -264,8 +316,18 @@ fn selection(include: &[&str], exclude: &[&str]) -> SelectionSet {
 
 /// An `AppState` whose backend records into a record this test keeps.
 fn state_with(outputs: Vec<OutputInfo>, selection: SelectionSet) -> (AppState, Arc<Mutex<Record>>) {
+    state_with_fault(outputs, selection, Fault::None)
+}
+
+/// The same, with one planted defect in the backend. The production path (`daemon::commit_all`)
+/// is unchanged, so whatever the gate catches here it catches in the healthy tests too.
+fn state_with_fault(
+    outputs: Vec<OutputInfo>,
+    selection: SelectionSet,
+    fault: Fault,
+) -> (AppState, Arc<Mutex<Record>>) {
     let record = Arc::new(Mutex::new(Record::default()));
-    let backend = WitnessBackend::new(outputs, Arc::clone(&record));
+    let backend = WitnessBackend::new(outputs, Arc::clone(&record)).with_fault(fault);
     let state = AppState::new(
         Engine::new(core_config()),
         Box::new(backend),
@@ -338,6 +400,74 @@ fn linear(matrix: Mat3) -> Frame {
         domain: ColorDomain::LinearLight,
         progress: 1.0,
     }
+}
+
+/// The every-output commit invariant, as a FUNCTION that returns a diagnosis instead of
+/// panicking.
+///
+/// This is the same claim `one_commit_writes_one_payload_per_live_output_including_the_mirrored_pair`
+/// asserts inline, extracted so the planted-positive test can run it against a backend that is
+/// broken on purpose: a gate that cannot be shown to reject anything is indistinguishable from
+/// no gate. Returns `Ok(())` only when
+///
+/// * the write count is the LIVE count (not the resolved subset's),
+/// * every write is a live output, written exactly once, in ascending registry-name order,
+/// * a selected output carries the frame's quantised payload and the complement carries IDENTITY.
+fn check_commit_shape(
+    commit: &Commit,
+    live: &[u32],
+    selected: &[u32],
+    payload: [i32; 9],
+) -> Result<(), String> {
+    let identity = S24_8.encode(&Mat3::IDENTITY);
+    if commit.writes.len() != live.len() {
+        return Err(format!(
+            "wrote {} of {} live outputs: {:?}",
+            commit.writes.len(),
+            live.len(),
+            commit.writes
+        ));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for (id, got) in &commit.writes {
+        if !live.contains(id) {
+            return Err(format!("output {id} is not live: {:?}", commit.writes));
+        }
+        if !seen.insert(*id) {
+            return Err(format!("output {id} written twice: {:?}", commit.writes));
+        }
+        let want = if selected.contains(id) {
+            payload
+        } else {
+            identity
+        };
+        if *got != want {
+            let role = if selected.contains(id) {
+                "selected -> the frame's tint"
+            } else {
+                "complement -> IDENTITY"
+            };
+            return Err(format!(
+                "output {id} got {got:?}, want {want:?} ({role}): {:?}",
+                commit.writes
+            ));
+        }
+    }
+    for id in live {
+        if !seen.contains(id) {
+            return Err(format!(
+                "output {id} was never written: {:?}",
+                commit.writes
+            ));
+        }
+    }
+    if commit.writes.windows(2).any(|w| w[0].0 >= w[1].0) {
+        return Err(format!(
+            "writes are not in ascending registry-name order: {:?}",
+            commit.writes
+        ));
+    }
+    Ok(())
 }
 
 // ---------------------------------------------------------------------------
@@ -557,16 +687,13 @@ fn one_commit_writes_one_payload_per_live_output_including_the_mirrored_pair() {
     let record = record.lock().expect("unpoisoned");
     assert_eq!(record.count(), 2, "one commit per frame");
     for (i, commit) in record.commits.iter().enumerate() {
-        assert_eq!(
-            commit.writes.len(),
-            3,
-            "commit {i} must write 3 outputs — the LIVE count, not the resolved 2: {commit:?}"
-        );
-        assert_eq!(
-            commit.writes.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            vec![10, 11, 12],
-            "ascending registry-name order, so a test can index it"
-        );
+        let payload = if i == 0 {
+            IDENTITY_WIRE
+        } else {
+            ASYMMETRIC_WIRE
+        };
+        check_commit_shape(commit, &[10, 11, 12], &[10, 12], payload)
+            .unwrap_or_else(|e| panic!("commit {i} must be well formed: {e}"));
     }
 
     // The mirrored pair received BYTE-IDENTICAL payloads, on the asymmetric frame — where
@@ -613,6 +740,59 @@ fn one_commit_writes_one_payload_per_live_output_including_the_mirrored_pair() {
         S24_8.encode(&transposed),
         "if these were equal, the mirrored-pair assertion could not distinguish a transposed write"
     );
+}
+
+// ---------------------------------------------------------------------------
+// The planted positive for the commit-shape gate
+// ---------------------------------------------------------------------------
+
+/// 🔴 **THE GATE IS SHOWN TO REJECT SOMETHING.** Each deliberately broken backend is driven
+/// through the SAME `daemon::commit_all` path as every healthy test above, and
+/// [`check_commit_shape`] must reject its record. Without this, a change that weakened the
+/// gate to "at least one write happened" would keep every healthy test green.
+///
+/// The healthy backend runs first and must PASS: a gate that rejects everything would satisfy
+/// the loop below while proving nothing.
+#[test]
+fn the_commit_shape_gate_rejects_planted_broken_backends() {
+    let live = [10, 11, 12];
+    let selected = [10, 12];
+
+    let (mut state, record) =
+        state_with_fault(mirrored_trio(), selection(&["DP-1"], &[]), Fault::None);
+    assert_eq!(
+        daemon::commit_all(&mut state, &linear(ASYMMETRIC)).expect("healthy backend"),
+        3
+    );
+    {
+        let record = record.lock().expect("unpoisoned");
+        check_commit_shape(record.last(), &live, &selected, ASYMMETRIC_WIRE).expect(
+            "the healthy backend must satisfy the gate, or the rejections below prove nothing",
+        );
+    }
+
+    for (fault, expected) in [
+        (Fault::DropLastWrite, "wrote 2 of 3 live outputs"),
+        (Fault::IdentityForSelected, "output 10 got"),
+        (Fault::TintForComplement, "output 11 got"),
+        (Fault::ReverseWrites, "ascending registry-name order"),
+    ] {
+        let (mut state, record) =
+            state_with_fault(mirrored_trio(), selection(&["DP-1"], &[]), fault);
+        assert_eq!(
+            daemon::commit_all(&mut state, &linear(ASYMMETRIC))
+                .expect("the broken backend still returns Ok"),
+            3,
+            "{fault:?}: the backend reports success, which is exactly the hazard"
+        );
+        let record = record.lock().expect("unpoisoned");
+        let err = check_commit_shape(record.last(), &live, &selected, ASYMMETRIC_WIRE)
+            .expect_err("a planted defect must be caught");
+        assert!(
+            err.contains(expected),
+            "{fault:?}: expected {expected:?} in the diagnosis, got {err:?}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------------------
