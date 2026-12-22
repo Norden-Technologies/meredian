@@ -39,6 +39,11 @@ jobs:
       # Run the whole suite even when one test fails: one CI run should surface every
       # host-specific or flaky witness, not hide the rest behind fail-fast cancellation.
       - run: cargo nextest run --all-features --no-fail-fast
+      # The ignored-test ledger gate, with the table VISIBLE. `cargo test` is used rather
+      # than nextest because nextest hides a passing test's output; `--nocapture` prints
+      # every `#[ignore]`d test with its reason and tracking note, and the test fails if
+      # the list grew without a ledger entry in `tests/ignored-tests.ledger`.
+      - run: cargo test --test ignored_tests -- --nocapture
       # Not optional and not folded into nextest: `tests/core_boundary.rs` is the gate that keeps
       # `src/core/` protocol-free and clock-free, and it must be a step a reader can SEE fail.
       - run: cargo run --quiet --bin meredian-ci -- core-boundary

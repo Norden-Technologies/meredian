@@ -783,7 +783,7 @@ mod tests {
     /// `Absent` passes. These three globals are really there, so the lookup is shown to
     /// succeed — which is what gives the accompanying absence its meaning.
     #[test]
-    #[ignore = "needs a live Wayland compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn live_positive_control_finds_globals_that_really_are_advertised() {
         let live = live::or_panic("positive control");
         println!("live registry: {} global(s)", live.list.len());
@@ -817,7 +817,7 @@ mod tests {
     /// against the same `live.list`, as a lookup that just found three globals. A
     /// hallucinating lookup that returned `Some` for everything would fail here.
     #[test]
-    #[ignore = "needs a live Wayland compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn live_negative_control_does_not_hallucinate_the_hyprland_global() {
         let live = live::or_panic("negative control");
         assert!(
@@ -853,7 +853,7 @@ mod tests {
     /// `find_global` restricted to the target, with no second code path. Guards the
     /// delegation that makes the positive control meaningful.
     #[test]
-    #[ignore = "needs a live Wayland compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn live_classify_agrees_with_find_global_on_the_real_snapshot() {
         let live = live::or_panic("classify/find_global agreement");
         for (interface, _) in POSITIVE_CONTROLS {
@@ -936,7 +936,7 @@ mod tests {
     /// `bind_against_a_fabricated_name_is_inert_not_an_error` shows why it matters: a bind
     /// with no presence check does not report an error, it reports a working object.
     #[test]
-    #[ignore = "needs a live Wayland compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn live_bind_requires_registry_presence_to_be_checked_first() {
         let mut session = live::session_or_panic("presence-before-bind ordering");
 
@@ -1013,7 +1013,7 @@ mod tests {
     /// doc comment above: `.unwrap_or_else(|_| Proxy::inert(..))` covers a local
     /// `send_constructor` failure, not a nonexistent global name.
     #[test]
-    #[ignore = "needs a live Wayland compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn a_fabricated_bind_looks_healthy_and_only_fails_on_a_later_roundtrip() {
         let mut session = live::session_or_panic("fabricated-bind");
         let ghost = live::raw_bind_fabricated(&session);
@@ -1060,7 +1060,7 @@ mod tests {
     /// 46 globals do not include it. The assertion is conditional on that, so if a future
     /// compositor does advertise it the test says so instead of failing misleadingly.
     #[test]
-    #[ignore = "needs a live Wayland compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn safe_bind_reports_not_present_for_an_unadvertised_interface() {
         let session = live::session_or_panic("BindError::NotPresent");
         if find_global(&session.list, "wl_shell").is_some() {
@@ -1079,7 +1079,7 @@ mod tests {
     /// The single-instance path, which is the one `wayland-client` 0.31 actually documents
     /// for `GlobalList::bind`. `wl_shm` v2 is advertised by niri.
     #[test]
-    #[ignore = "needs a live Wayland compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn single_instance_bind_works_and_is_live() {
         let session = live::session_or_panic("wl_shm bind");
         let version = live::bind_shm(&session).expect("wl_shm is advertised by every compositor");
@@ -1128,7 +1128,7 @@ mod tests {
     /// The supported half of the version story: asking for exactly what niri advertises
     /// binds at that version, and asking for less gets the lower of the two.
     #[test]
-    #[ignore = "needs a live Wayland compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn version_range_negotiation_takes_the_lower_of_requested_and_advertised() {
         let session = live::session_or_panic("version negotiation");
         let advertised = find_global(&session.list, "wl_output")
@@ -1480,7 +1480,7 @@ mod ipc_tests {
     /// `WAYLAND_DISPLAY`, so "niri is running" and "a Wayland client can connect" are
     /// separate facts and this one only needs the former.
     #[test]
-    #[ignore = "needs a live niri compositor; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
+    #[ignore = "needs a live niri compositor; tracked in tests/ignored-tests.ledger; run: cargo test -p meredian --bin meredian-spike -- --ignored"]
     fn ipc_niri_msg_outputs_spawns_and_emits_parseable_json() {
         // Step 1: does it exist? Recorded, not asserted, because a machine without niri is
         // a legitimate environment and this gap is an ATTEMPT.

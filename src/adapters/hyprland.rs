@@ -2437,7 +2437,7 @@ mod tests {
     /// `None` would sail through an absence-only assertion — which is precisely how the
     /// milestone's blocking gate came to rest on a single absence with no counterweight.
     #[test]
-    #[ignore = "needs a live Wayland compositor; opt in with `cargo test --lib -- --ignored`"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; opt in with `cargo test --lib -- --ignored`"]
     fn hyland_live_the_presence_check_works_on_a_real_compositor() {
         let conn = live_connection();
         let (globals, _queue) = registry_queue_init::<State>(&conn).expect("registry_queue_init");
@@ -2507,7 +2507,7 @@ mod tests {
     /// all. If it does not, `selector_quality` degrades to `Index` — a fact about the world,
     /// which is recorded rather than asserted away.
     #[test]
-    #[ignore = "needs a live Wayland compositor; opt in with `cargo test --lib -- --ignored`"]
+    #[ignore = "needs a live Wayland compositor; tracked in tests/ignored-tests.ledger; opt in with `cargo test --lib -- --ignored`"]
     fn hyland_live_wl_output_binds_v4_and_reports_its_identity() {
         let conn = live_connection();
         let (globals, mut queue) =

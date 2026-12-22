@@ -1,0 +1,22 @@
+# The ignored-test ledger.
+#
+# Every `#[ignore]`d test in src/ or tests/ must appear here with a tracking note, and
+# every entry here must still be an ignored test. `tests/ignored_tests.rs` enforces both
+# directions, so this list cannot silently grow (or shrink) without a deliberate edit,
+# and CI prints the whole table on every run.
+#
+# Format, one entry per line, TAB-separated:
+#   <path>::<test fn name>	<why it is ignored, and where it can be run>
+# Blank lines and lines starting with `#` are skipped.
+
+src/bin/meredian-spike.rs::live_positive_control_finds_globals_that_really_are_advertised	No CI compositor advertises zwlr_gamma_control_manager_v1, one of the positive controls; weston headless does not (measured, see .github/workflows/ci.yml). Run on a real Wayland session with: cargo test -p meredian --bin meredian-spike -- --ignored
+src/bin/meredian-spike.rs::live_negative_control_does_not_hallucinate_the_hyprland_global	Absence of the CTM global is only evidence next to a lookup that found something; run it with the positive control on a real Wayland session: cargo test -p meredian --bin meredian-spike -- --ignored
+src/bin/meredian-spike.rs::live_classify_agrees_with_find_global_on_the_real_snapshot	Needs the same real registry the positive control needs, including zwlr_gamma_control_manager_v1. No CI compositor provides it. Run on a real session: cargo test -p meredian --bin meredian-spike -- --ignored
+src/bin/meredian-spike.rs::live_bind_requires_registry_presence_to_be_checked_first	Needs a live compositor with wl_output. weston headless could satisfy this half, but the file is opt-in as a whole and no CI job runs the spike binary. Run: cargo test -p meredian --bin meredian-spike -- --ignored
+src/bin/meredian-spike.rs::a_fabricated_bind_looks_healthy_and_only_fails_on_a_later_roundtrip	Needs a live compositor to observe the deferred protocol error. Run: cargo test -p meredian --bin meredian-spike -- --ignored
+src/bin/meredian-spike.rs::safe_bind_reports_not_present_for_an_unadvertised_interface	Needs a live compositor; wl_shell must be unadvertised (a modern compositor). Run: cargo test -p meredian --bin meredian-spike -- --ignored
+src/bin/meredian-spike.rs::single_instance_bind_works_and_is_live	Pins niri's wl_shm v2 and needs a live compositor. weston headless also advertises wl_shm v2 today, but the assertion names niri, so this is not portable enough for CI. Run: cargo test -p meredian --bin meredian-spike -- --ignored
+src/bin/meredian-spike.rs::version_range_negotiation_takes_the_lower_of_requested_and_advertised	Hardcodes wl_output v4, which is niri's advertised version, so another compositor could legitimately fail it. Run on a niri session: cargo test -p meredian --bin meredian-spike -- --ignored
+src/bin/meredian-spike.rs::ipc_niri_msg_outputs_spawns_and_emits_parseable_json	Needs a running niri session (NIRI_SOCKET) and the `niri` CLI on PATH; no CI job provides a niri session.
+src/adapters/hyprland.rs::hyland_live_the_presence_check_works_on_a_real_compositor	Needs wl_compositor, wl_output AND wl_seat. weston headless has no wl_seat (measured, see .github/workflows/ci.yml), so it cannot run in the headless CI job. Run on a real session: cargo test --lib -- --ignored
+src/adapters/hyprland.rs::hyland_live_wl_output_binds_v4_and_reports_its_identity	Runs in CI in the wayland-headless job under weston headless. Ignored by default so a developer without a compositor is not failed by opting into --ignored.
