@@ -3,7 +3,7 @@
 //!
 //! # 🔴 Why these files are `include_str!`'d rather than executed
 //!
-//! `cargo deny` and the four CI jobs are the project's immune system, but a test that shells out
+//! `cargo deny` and the five CI jobs are the project's immune system, but a test that shells out
 //! to them verifies the TOOLS, not the POLICY: it cannot tell the difference between a green run
 //! on this host and a `deny.toml` that quietly lost `wildcards = "deny"` while the local graph
 //! happened to contain no wildcard anyway. Every needle below is therefore a line of the FILE,
@@ -35,7 +35,7 @@
 //!
 //! # 🔴 Why the job count is COUNTED and not assumed
 //!
-//! `ci.yml` is asserted to have EXACTLY four top-level jobs. Every command needle below is
+//! `ci.yml` is asserted to have EXACTLY five top-level jobs. Every command needle below is
 //! satisfied by "the string is somewhere in the file", so a change that duplicated `test:` into
 //! `test-2:` and deleted `test:` would leave all of them green while removing a job, and a new
 //! top-level key at the job indent would arrive uncounted. The count is the assertion that has
@@ -46,7 +46,7 @@ use std::fs;
 /// `deny.toml`, as shipped — the licence / advisory / ban policy.
 const DENY: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/deny.toml"));
 
-/// `.github/workflows/ci.yml`, as shipped — the four-job build matrix.
+/// `.github/workflows/ci.yml`, as shipped — the five-job build matrix.
 const CI: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/.github/workflows/ci.yml"
@@ -136,8 +136,8 @@ const INSTALLED_TOOLS: [(&str, &str); 3] = [
     ),
 ];
 
-/// The four jobs, in the file's order.
-const JOBS: [&str; 4] = ["test", "features", "msrv", "policy"];
+/// The five jobs, in the file's order.
+const JOBS: [&str; 5] = ["test", "wayland-headless", "features", "msrv", "policy"];
 
 /// The keys of `ci.yml`'s `jobs:` map, in file order.
 ///
@@ -153,7 +153,7 @@ const JOBS: [&str; 4] = ["test", "features", "msrv", "policy"];
 /// ⚠️ The name is taken from `line[2..]`, NOT from `line.trim_start()[2..]`. The second version
 /// trims the indentation away and then drops two characters of the NAME, which silently reports
 /// `["st"]` for `test:` — measured in the first draft of this witness, where it failed the
-/// four-job assertion by dropping one letter off the first job.
+/// five-job assertion by dropping one letter off the first job.
 fn job_keys(yml: &str) -> Vec<String> {
     let mut keys = Vec::new();
     let mut in_jobs = false;
@@ -345,15 +345,48 @@ fn deny_toml_keeps_the_bans() {
 }
 
 // ---------------------------------------------------------------------------
-// .github/workflows/ci.yml — the four-job build matrix
+// .github/workflows/ci.yml — the five-job build matrix
 // ---------------------------------------------------------------------------
 
 #[test]
-fn ci_has_exactly_the_four_jobs() {
+fn ci_has_exactly_the_five_jobs() {
     let keys = job_keys(CI);
     assert_eq!(
         keys, JOBS,
-        "ci.yml must declare exactly the four researched jobs — test, features, msrv, policy"
+        "ci.yml must declare exactly the five researched jobs — test, wayland-headless, \
+         features, msrv, policy"
+    );
+}
+
+/// The headless Wayland job exists only because ONE live witness is portable to weston, and it
+/// must keep running exactly that witness. A blanket `--ignored` would also run the tests that
+/// need `wl_seat`, `zwlr_gamma_control_manager_v1` or a niri session and be red by construction
+/// on every run — the definition of a flaky job. The socket name is pinned too, so the test
+/// cannot be pointed at a display that was never started.
+#[test]
+fn ci_wayland_headless_job_runs_only_the_weston_portable_witness() {
+    let job = job_section(CI, "wayland-headless");
+    assert!(
+        job.contains("weston"),
+        "the `wayland-headless` job must install and run weston: it is the only Wayland server \
+         a CI box without a GPU or a seat can provide"
+    );
+    assert!(
+        job.contains("--exact"),
+        "the witness must run with `--exact`: a blanket `--ignored` also runs the tests that \
+         need wl_seat, zwlr_gamma_control_manager_v1 or a niri session, and is red by \
+         construction"
+    );
+    assert!(
+        job.contains(
+            "adapters::hyprland::tests::hyland_live_wl_output_binds_v4_and_reports_its_identity"
+        ),
+        "the job's one witness is the adapter's real wl_output bind and identity report; naming \
+         it keeps the job from silently becoming a filter that matches nothing"
+    );
+    assert!(
+        job.contains("WAYLAND_DISPLAY=wayland-ci"),
+        "the test must be pointed at the headless weston socket by name"
     );
 }
 

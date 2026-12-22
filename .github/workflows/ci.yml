@@ -1,10 +1,12 @@
 # The build matrix and the licence policy, from day one.
 #
-# Four jobs, deliberately:
-#   test    — fmt, clippy, nextest, and the core-boundary gate as a VISIBLE step
-#   features— every backend feature combination compiles (`cargo hack --feature-powerset`)
-#   msrv    — the `rust-version = "1.88"` floor is enforced, not aspirational
-#   policy  — licences, advisories and bans (`cargo deny`)
+# Five jobs, deliberately:
+#   test            — fmt, clippy, nextest, the ignored-test ledger, and the core-boundary gate
+#                     as a VISIBLE step
+#   wayland-headless— the one live Wayland witness weston's headless backend can satisfy
+#   features        — every backend feature combination compiles (`cargo hack --feature-powerset`)
+#   msrv            — the `rust-version = "1.88"` floor is enforced, not aspirational
+#   policy          — licences, advisories and bans (`cargo deny`)
 #
 # Every action is pinned to a MAJOR, and there is no `pull_request_target` anywhere: a workflow
 # that runs untrusted code with a token is how supply chains get taken over.
@@ -47,6 +49,42 @@ jobs:
       # Not optional and not folded into nextest: `tests/core_boundary.rs` is the gate that keeps
       # `src/core/` protocol-free and clock-free, and it must be a step a reader can SEE fail.
       - run: cargo run --quiet --bin meredian-ci -- core-boundary
+
+  wayland-headless:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # weston's headless backend is the only Wayland server a CI box can offer: no GPU,
+      # no seat, no DRM. MEASURED locally against weston's registry with wayland-info:
+      # it advertises wl_compositor v5, wl_output v4 (name/description "headless"),
+      # wl_shm v2 — and NO wl_seat, NO zwlr_gamma_control_manager_v1, NO
+      # hyprland_ctm_control_manager_v1. So the ignored suite as a whole cannot run here:
+      #   * meredian-spike's positive control requires zwlr_gamma_control_manager_v1;
+      #   * hyland_live_the_presence_check_works_on_a_real_compositor requires wl_seat;
+      #   * the niri IPC witnesses require a niri session (NIRI_SOCKET).
+      # The one live witness weston CAN satisfy is the adapter's real wl_output bind and
+      # identity report, so it is run EXACTLY (--exact), never as a blanket `--ignored`:
+      # running the whole ignored set here would be red by construction, which is the
+      # flaky job this project refuses to add. Every ignored test and its reason is in
+      # tests/ignored-tests.ledger.
+      - run: sudo apt-get update && sudo apt-get install -y weston
+      - name: weston headless + the portable live witness
+        run: |
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -p "$XDG_RUNTIME_DIR"
+          chmod 700 "$XDG_RUNTIME_DIR"
+          weston --backend=headless-backend.so --socket=wayland-ci --idle-time=0 &
+          weston_pid=$!
+          trap 'kill "$weston_pid" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 100); do
+            [ -S "$XDG_RUNTIME_DIR/wayland-ci" ] && break
+            sleep 0.1
+          done
+          test -S "$XDG_RUNTIME_DIR/wayland-ci"
+          WAYLAND_DISPLAY=wayland-ci cargo test --lib -- --ignored --exact --nocapture \
+            adapters::hyprland::tests::hyland_live_wl_output_binds_v4_and_reports_its_identity
 
   features:
     runs-on: ubuntu-latest
