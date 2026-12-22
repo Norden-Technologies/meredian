@@ -212,7 +212,7 @@ fn offset_secs<Tz: TimeZone>(tz: &Tz, d: DateTime<Utc>) -> i32 {
 ///   the probe `02:30Z` is still pre-transition (offset `-18000 s`) and the
 ///   transition lies ahead of it.
 ///
-/// The refinement is a bisection on a 1 ms grid, and the predicate is
+/// The refinement is a bisection down to ONE NANOSECOND, and the predicate is
 /// `off(mid) == lo_off` — **NOT** `off(mid) == base`. `base` is the offset at the
 /// probe, which after a transition is the NEW offset; every point on the far side of
 /// the transition differs from `base`, so a bisection keyed on `base` collapses onto
@@ -254,7 +254,14 @@ fn find_transition<Tz: TimeZone>(
                 );
                 let mut lo = lo;
                 let mut hi = hi;
-                while hi - lo > TimeDelta::milliseconds(1) {
+                // ONE NANOSECOND, not 1 ms: the invariant is `lo` on the old offset and
+                // `hi` on the new one, so at 1 ns apart `hi` IS the first instant of the
+                // new offset. A 1 ms stop left `hi` up to a millisecond LATE, and the
+                // exact-transition assertions failed by tens of microseconds on
+                // Europe/Berlin (measured: 2025-03-30T01:00:00.000057219Z instead of
+                // 01:00:00Z). tz transitions are whole seconds, so this terminates
+                // exactly on the transition.
+                while hi - lo > TimeDelta::nanoseconds(1) {
                     let mid =
                         lo + TimeDelta::nanoseconds((hi - lo).num_nanoseconds().unwrap_or(0) / 2);
                     if offset_secs(tz, mid) == lo_off {
