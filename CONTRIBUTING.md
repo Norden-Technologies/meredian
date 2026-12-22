@@ -35,8 +35,9 @@ The niri backend works against a fork that adds the `ColorMatrix` output action.
 - A monitor unplugged and replugged during a fade — the newcomer should arrive already tinted.
 - The exact refusal text from **upstream** niri, which has no `ColorMatrix` action.
 
-If you test the niri path, end with `meredian reset`: the daemon's own shutdown does not restore
-the panels on that backend. See `docs/niri-backend.md` for the contract and
+If you test the niri path, end with `meredian reset`: the daemon resets every live output on
+shutdown, but niri offers no read-back, so `reset` is the only way to be sure. See
+`docs/niri-backend.md` for the contract and
 [wiki/How-It-Works.md](wiki/How-It-Works.md) for the backend overview.
 
 ### 3. Other window managers and desktop environments

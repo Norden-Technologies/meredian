@@ -20,10 +20,10 @@ inherits it.
 
 ### The niri backend
 
-Meredian speaks niri's own IPC over `$NIRI_SOCKET`, and **it requires a fork of
-niri that carries the `ColorMatrix` output action**. Upstream niri has no
-per-output 3x3 matrix action at all, so on upstream niri the request is refused
-and `meredian probe` says so rather than failing opaquely. On the fork,
+Meredian speaks niri's own IPC over `$NIRI_SOCKET`, and **it requires the
+Meredian niri fork that carries the `ColorMatrix` output action**. Upstream niri
+has no per-output 3x3 matrix action at all, so on upstream niri the request is
+refused and `meredian probe` says so rather than failing opaquely. On the fork,
 `meredian run` drives the fade schedule on every live output through the same
 `CtmBackend` seam as any other backend.
 
