@@ -64,27 +64,38 @@ about what it can actually do. See [Why Meredian?](wiki/Comparison.md) for the c
 ### Requirements
 
 - **Linux with a Wayland session.** Meredian reads `WAYLAND_DISPLAY` and `XDG_RUNTIME_DIR`; it does not use `DISPLAY`.
-- **A compositor with a color-matrix control surface:**
-  - **Hyprland** — needs `hyprctl` on your `PATH` and the `hyprland_ctm_control_manager_v1` protocol. Check with `meredian probe`.
-  - **niri** — needs a fork that adds the `ColorMatrix` output action and a working `$NIRI_SOCKET`. Upstream niri cannot be tinted by Meredian.
-  - **GNOME/Mutter, KWin and X11** — `meredian probe` can inspect them, but there is no write path yet.
+- **A compositor with a colour-matrix control surface.** The current support matrix:
+
+  | Compositor | Probe | Tint (write) | Notes |
+  |---|---|---|---|
+  | **Hyprland** ≥ 0.45 | yes | **yes** | Needs `hyprctl` on your `PATH` and the `hyprland_ctm_control_manager_v1` protocol. Check with `meredian probe`. |
+  | **niri**, Meredian fork | yes | **yes** | The fork's `ColorMatrix` output action over `$NIRI_SOCKET`; no read-back. **Upstream niri cannot be tinted.** |
+  | **GNOME / Mutter** | yes | no | Probe-only: `SetOutputCTM` is a no-op on this mutter. |
+  | **KWin** | yes | no | Probe-only: its night light is Kelvin-based. |
+  | **X11** | yes | no | Probe-only: gamma control, no CTM surface. |
+  | Anything else | yes | no | `meredian probe` reports what it finds; there is no write path for an unlisted surface. |
+
+  `meredian probe` is the authority for your session; the table says what the adapters can do.
 - **For automatic sunrise/sunset times:** GeoClue2, plus the shipped `org.meredian.Meredian.desktop` file authorised with it. You can skip GeoClue entirely by putting `lat` and `lon` in the config, or by using a manual schedule.
+- **For installing:** [Home Manager](https://github.com/nix-community/home-manager) — the only supported install path (see [Install](#install)).
 
 > [!NOTE]
 > Meredian changes the colors **your display shows**. It does not alter the files, photos or videos themselves.
 
 ### Install
 
-**Try it first, no install:**
+The supported install path is the **Home Manager module**: you need Nix and Home Manager.
+There is no other supported install.
 
-```sh
-nix run github:nsrkn2n/meredian -- probe
-```
-
-**Nix / Home Manager (recommended).** Add this flake as a Home Manager input and import
-`inputs.meredian.homeModules.default`. Then enable it:
+Add this flake as a Home Manager input, import the module, and enable it:
 
 ```nix
+# flake.nix (inputs)
+inputs.meredian.url = "github:nsrkn2n/meredian";
+
+# home.nix
+imports = [ inputs.meredian.homeModules.default ];
+
 services.meredian.enable = true;
 
 services.meredian.settings = {
@@ -93,25 +104,28 @@ services.meredian.settings = {
 };
 ```
 
-Apply with `home-manager switch`. This installs the binary, writes `~/.config/meredian/config.toml` from
-`settings`, and sets up a systemd user service that starts with your graphical session and resets the tint
-when it stops.
+Apply with `home-manager switch`. This installs the binary, writes
+`~/.config/meredian/config.toml` from `settings`, and sets up a systemd user service
+that starts with your graphical session and resets the tint when it stops. Your
+compositor still has to expose the surface it needs (the matrix above).
 
-**Nix build, no module.** From a checkout of this repository:
+### Development builds
 
-```sh
-nix build
-./result/bin/meredian probe
-```
-
-**Build from source.** Rust 1.88 or newer:
+These give you a binary only — no config file, no service, no session integration —
+so they are for testing a checkout, not for installing:
 
 ```sh
-cargo build --release
-./target/release/meredian probe
+nix run github:nsrkn2n/meredian -- probe   # run once without installing
+nix build                                 # ./result/bin/meredian
+cargo build --release                     # Rust 1.88+; ./target/release/meredian
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
 
 ### Quick start
+
+With the Home Manager module installed, configure `services.meredian.settings` and run
+`home-manager switch`; the config file and the service already exist. Then:
 
 1. Check what your compositor supports:
 
@@ -119,40 +133,42 @@ cargo build --release
    $ meredian probe
    ```
 
-2. Create `~/.config/meredian/config.toml` (or set `$XDG_CONFIG_HOME`):
-
-   ```toml
-   [schedule]
-   mode = "manual"   # try "auto" for real sunrise/sunset times
-   on = "20:00"      # start warming at 8 pm
-   off = "07:00"     # return to normal at 7 am
-
-   [tint]
-   temperature = 4500.0
-   ```
-
-3. Validate the file before starting the daemon:
-
-   ```console
-   $ meredian check-config ~/.config/meredian/config.toml
-   meredian: /home/you/.config/meredian/config.toml is valid
-   ```
-
-4. Start it:
-
-   ```console
-   $ meredian run
-   ```
-
-5. In another terminal, see what it decided:
+2. See what the daemon decided:
 
    ```console
    $ meredian status
    $ meredian outputs
    ```
 
-`meredian run` stays in the foreground. For an always-on setup, use the Home Manager module above or run the
-shipped `packaging/meredian.service` as a systemd user service.
+3. Flip it on or off (handy for a keybind):
+
+   ```console
+   $ meredian toggle
+   ```
+
+**Running from a checkout without Home Manager (development only).** Create
+`~/.config/meredian/config.toml` (or set `$XDG_CONFIG_HOME`):
+
+```toml
+[schedule]
+mode = "manual"   # try "auto" for real sunrise/sunset times
+on = "20:00"      # start warming at 8 pm
+off = "07:00"     # return to normal at 7 am
+
+[tint]
+temperature = 4500.0
+```
+
+Validate it, then start the daemon in the foreground:
+
+```console
+$ meredian check-config ~/.config/meredian/config.toml
+meredian: /home/you/.config/meredian/config.toml is valid
+$ meredian run
+```
+
+For an always-on setup, use the Home Manager module above. `packaging/meredian.service`
+exists for packagers; it is not a supported user install path.
 
 ### Configuration basics
 
@@ -250,10 +266,11 @@ Run `meredian --help` for the command reference. Contributions are welcome — s
 
 Meredian v0.1 ("First Light") is released. The Hyprland CTM backend and the
 scheduling, fade, output-selection and D-Bus control layers are implemented and
-covered by an automated test suite. The niri backend needs a compositor fork;
-GNOME/Mutter, KWin and X11 are probe-only — they report what they find but do
-not write a tint. Real-desktop testing on those compositors is the main open
-work; see [CONTRIBUTING.md](CONTRIBUTING.md) and
+covered by an automated test suite. The niri backend needs the Meredian niri
+fork; GNOME/Mutter, KWin and X11 are probe-only — they report what they find but
+do not write a tint. Home Manager is the only supported install path.
+Real-desktop testing on the probe-only compositors is the main open work; see
+[CONTRIBUTING.md](CONTRIBUTING.md) and
 [Known limitations](wiki/Known-Limitations.md).
 
 ## License

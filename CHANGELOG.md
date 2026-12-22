@@ -15,6 +15,12 @@ All notable changes to Meredian are documented here. The format follows
 - A `nix run github:nsrkn2n/meredian -- probe` path via a new `apps` flake output.
 - A 1280x640 social preview image for GitHub link sharing (`docs/social-preview.png`).
 
+### Changed
+
+- README: the Home Manager module is now stated as the only supported install path;
+  development-only build commands moved out of the install section, and a compositor
+  support matrix now covers Hyprland, the Meredian niri fork, GNOME/Mutter, KWin and X11.
+
 ## [0.1.0] - 2026-10-13
 
 ### Added
