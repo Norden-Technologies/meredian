@@ -20,12 +20,19 @@
 //! * The **shipped binary** with `$TZ` set explicitly to three different zones: the polar note
 //!   must not move, because `status` resolves the date from `/etc/localtime`, never `$TZ`.
 //!
-//! # What is NOT fixed here
+//! # Recorded findings (not fixed here)
 //!
-//! Any real bug these cases expose is reported in the test that exposes it. The one already
-//! known is `resolve_local`'s gap bracket for a zone with two transitions inside 48 h (recorded
-//! at `find_transition` in `src/core/localtime.rs`); Lord Howe's transitions are months apart,
-//! so it is not expected to hit it, and the assertion below is what would say so.
+//! * `resolve_local` brackets a zone with two transitions inside 48 h by the FIRST offset
+//!   change it meets (recorded at `find_transition` in `src/core/localtime.rs`). Lord Howe's
+//!   transitions are months apart, so this matrix does not hit it.
+//! * In the SHIPPED path the offset is a sampled `FixedOffset`, so a wall time inside a gap or
+//!   a fold resolves `Exact` (see `fixed_offset_always_resolves_exact` in
+//!   `src/core/localtime.rs`). A rule on the far side of a fall-back hour is therefore
+//!   resolved with the offset in force NOW: at 00:55Z on Berlin's fall-back day, tomorrow's
+//!   02:10 is armed an hour early. The daemon re-samples on `OffsetChanged` and corrects it;
+//!   [`a_stale_sampled_offset_resolves_the_next_rule_an_hour_early_until_it_is_refreshed`]
+//!   pins both halves. Resolving against an IANA zone in production would remove the
+//!   dependence, and that is a design change, not a test fix.
 
 use std::collections::BTreeSet;
 
@@ -294,6 +301,90 @@ fn polar_day_and_night_hold_across_explicit_timezones() {
              {dates:?}"
         );
     }
+}
+
+/// RECORDED FINDING, pinned rather than fixed: the shipped path resolves wall-clock rules
+/// against a SAMPLED `FixedOffset`, so a rule on the far side of a fall-back hour is resolved
+/// with the offset in force NOW.
+///
+/// Berlin, 2025-10-26: 02:10 local occurs at 00:10Z (CEST) and again at 01:10Z (CET). At
+/// 00:55Z the offset is still +02:00, the 02:10 boundary has already passed on its first
+/// pass, and tomorrow's 02:10 is armed as 00:10Z - an hour EARLY, because +02:00 is assumed
+/// for a day that is +01:00. The engine's `chosen > now` guard keeps it from arming the past;
+/// it cannot know tomorrow's offset.
+///
+/// This is the caller's contract, not a hidden lie: the daemon re-samples the offset and
+/// recomputes on `OffsetChanged`, and the second half below shows that refresh landing on
+/// the SECOND 02:10 (01:10Z) correctly. A schedule driven only by a stale sample has no way
+/// to know by itself.
+#[test]
+fn a_stale_sampled_offset_resolves_the_next_rule_an_hour_early_until_it_is_refreshed() {
+    use chrono::FixedOffset;
+    use meredian::core::engine::RecomputeReason;
+    use meredian::core::schedule::Schedule;
+
+    let tz = zone("Europe/Berlin");
+    let on = NaiveTime::from_hms_opt(2, 10, 0).expect("02:10");
+    let off = NaiveTime::from_hms_opt(2, 50, 0).expect("02:50");
+
+    // The real zone says 02:10 happens twice, an hour apart - the fact a FixedOffset lacks.
+    let LocalTimeResolution::Ambiguous { earlier, later } =
+        resolve_local(date(2025, 10, 26).and_time(on), &tz, POLICY)
+    else {
+        panic!("02:10 on Berlin's fall-back day is ambiguous");
+    };
+    assert_eq!(later - earlier, Duration::hours(1));
+
+    let now = Utc
+        .with_ymd_and_hms(2025, 10, 26, 0, 55, 0)
+        .single()
+        .expect("valid instant");
+    let cest = FixedOffset::east_opt(2 * 3600).expect("+02:00");
+
+    let mut schedule = Schedule::unresolved();
+    schedule.set_manual(on, off);
+    schedule.recompute(RecomputeReason::Startup, now, cest);
+    let armed = schedule.transition().expect("a boundary is armed").at_utc;
+
+    // What the stale offset produced for TOMORROW, and what the zone really says.
+    assert_eq!(
+        armed,
+        Utc.with_ymd_and_hms(2025, 10, 27, 0, 10, 0)
+            .single()
+            .expect("valid instant"),
+        "resolved with TODAY's +02:00"
+    );
+    let real_tomorrow = tz
+        .from_local_datetime(&date(2025, 10, 27).and_time(on))
+        .single()
+        .expect("02:10 exists tomorrow")
+        .with_timezone(&Utc);
+    assert_eq!(
+        real_tomorrow,
+        Utc.with_ymd_and_hms(2025, 10, 27, 1, 10, 0)
+            .single()
+            .expect("valid instant")
+    );
+    assert_ne!(
+        armed, real_tomorrow,
+        "RECORDED LIMITATION: the stale sample assumes +02:00 for a +01:00 day, an hour early"
+    );
+
+    // The refresh the daemon performs on OffsetChanged: at the transition the offset is
+    // +01:00 and the SECOND 02:10 (still ahead) is what gets armed.
+    let cet = FixedOffset::east_opt(3600).expect("+01:00");
+    schedule.recompute(
+        RecomputeReason::OffsetChanged,
+        Utc.with_ymd_and_hms(2025, 10, 26, 1, 0, 0)
+            .single()
+            .expect("valid instant"),
+        cet,
+    );
+    assert_eq!(
+        schedule.transition().expect("re-armed").at_utc,
+        later,
+        "after the refresh the second 02:10 is armed, not skipped"
+    );
 }
 
 // ---------------------------------------------------------------------------
