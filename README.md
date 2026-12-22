@@ -227,7 +227,7 @@ To skip GeoClue entirely, set `[location] lat` and `lon`, or use a manual schedu
 monitors until it resolves. Run `meredian outputs` and compare its names with what your compositor reports
 (`hyprctl monitors -j` on Hyprland). See [docs/outputs-report.md](docs/outputs-report.md).
 
-**niri refuses the request.** You need the niri fork with the `ColorMatrix` output action and a working
+**niri refuses the request.** Tinting requires a fork of niri with the `ColorMatrix` output action and a working
 `$NIRI_SOCKET`; upstream niri has no such action. The fork also offers no read-back, so a successful write is
 reported as "applied, not verifiable" rather than as a confirmed tint. See
 [docs/niri-backend.md](docs/niri-backend.md).

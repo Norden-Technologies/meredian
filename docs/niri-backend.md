@@ -336,9 +336,9 @@ from a specification, and not paraphrased. The host runs niri
   to every live output (**exit 0** — "identity reset sent to every niri output
   (there is no read-back, so the reset cannot be confirmed)"), and a follow-up
   `meredian probe` still exited 0.
-- ⚠️ **Measured, and since corrected:** at the time of that run, the `run`
-  process's own shutdown did **not** restore the panels — the production
-  destroyer was unset, so shutdown destroyed nothing. The daemon now destroys
+- ⚠️ **Measured, and since corrected:** the `run` process's own shutdown
+  does **not** restore the panels (at the time of that run the production
+  destroyer was unset, so shutdown destroyed nothing). The daemon now destroys
   the CTM manager on SIGTERM/SIGINT/SIGHUP, and on niri that sends one `Reset`
   per live output, so the explicit `meredian reset` is a belt-and-braces
   duplicate rather than the only restore. There is still no read-back on niri,
