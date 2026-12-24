@@ -655,8 +655,7 @@ pub fn location_km(accuracy_m: f64) -> String {
 /// 🔴 **THE ONE PLACE AN AGE IS TURNED INTO "2 m ago" / "40 h ago" / "3 d ago".**
 ///
 /// Whole units, largest first, and the unit letters are the ones the requirement's own example uses
-/// (`2 m ago`, `40 h ago`). Sub-minute ages are still minutes rather than seconds, because the age
-/// line beside the label carries the raw figure and the label is the human reading of it.
+/// (`2 m ago`, `40 h ago`). Sub-minute ages use `s` rather than mislabelling seconds as minutes.
 ///
 /// ⚠️ **HOURS SURVIVE PAST A FULL DAY, DELIBERATELY.** The requirement's stale example is
 /// `auto (cached, 3.0 km, 40 h ago)`, so a grammar that switched to days at 24 h could not print it.
@@ -668,7 +667,7 @@ pub fn location_age(age_s: u64) -> String {
     /// Two days: the point at which this stops saying hours. See the doc comment.
     const TWO_DAYS: u64 = 48 * HOUR;
     let (n, unit) = if age_s < MIN {
-        (age_s, "m")
+        (age_s, "s")
     } else if age_s < HOUR {
         (age_s / MIN, "m")
     } else if age_s < TWO_DAYS {
@@ -1347,8 +1346,8 @@ mod tests {
         assert_eq!(location_age(120), "2 m ago", "the example's `2 m ago`");
         assert_eq!(
             location_age(59),
-            "59 m ago",
-            "sub-minute is still minutes, not seconds"
+            "59 s ago",
+            "sub-minute uses seconds, not minutes"
         );
         assert_eq!(location_age(60), "1 m ago", "…and 60 s IS a minute");
         assert_eq!(location_age(3_600), "1 h ago");

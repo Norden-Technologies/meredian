@@ -326,13 +326,12 @@ fn the_pure_parse_entry_point_returns_typed_errors() {
     assert!(!err.to_string().is_empty(), "{err}");
 }
 
-/// The command vector is exactly `monitors -j`, and it is **not** `monitors all -j`: the
-/// active set is the live set, and `mirrorOf` on a disabled monitor describes a mirror that is
-/// currently showing nothing.
+/// The command vector is exactly `monitors all -j` (Hyprland omits mirroring
+/// monitors from plain `monitors -j`).
 #[test]
-fn the_command_vector_is_monitors_dash_j_and_nothing_else() {
-    assert_eq!(MONITORS_ARGS, ["monitors", "-j"]);
-    assert_eq!(MONITORS_ARGS.len(), 2, "no extra arguments, ever");
+fn the_command_vector_is_monitors_all_dash_j_and_nothing_else() {
+    assert_eq!(MONITORS_ARGS, ["monitors", "all", "-j"]);
+    assert_eq!(MONITORS_ARGS.len(), 3, "no extra arguments, ever");
     assert_eq!(meredian::topology::HYPRCTL, "hyprctl");
 }
 
