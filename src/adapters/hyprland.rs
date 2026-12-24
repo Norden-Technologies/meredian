@@ -763,6 +763,11 @@ impl HyprlandBackend {
         &*self.topology
     }
 
+    /// Whether this manager received the v2 `blocked` event from the compositor.
+    pub fn is_blocked(&self) -> bool {
+        self.state.conflict.is_some()
+    }
+
     /// Reset every output to identity and release the manager.
     ///
     /// The vendored protocol states that `destroy` resets **all** outputs to an identity matrix.
@@ -772,6 +777,10 @@ impl HyprlandBackend {
     /// only touch outputs this manager still knows about.
     pub fn reset(&mut self) {
         self.mgr.destroy();
+        // `wayland-backend`'s pure-Rust client keeps outgoing requests in an
+        // unbounded buffer and `Drop` closes the socket without draining it, so
+        // flush now or the reset is lost on shutdown.
+        let _ = self.conn.flush();
     }
 }
 
@@ -960,6 +969,22 @@ impl CtmBackend for HyprlandBackend {
             );
         }
         self.mgr.commit(); // EXACTLY ONE, and only after every write.
+        // Flush immediately: `wayland-backend`'s pure-Rust client creates its
+        // `BufferedSocket` with `max_buffer_size = None`, so outgoing requests
+        // otherwise stay buffered until the next `roundtrip()` (`reassert`,
+        // default 300 s) and then dump into the compositor in one burst.
+        if let Err(err) = self.conn.flush() {
+            let would_block = matches!(
+                err,
+                wayland_client::backend::WaylandError::Io(ref io)
+                    if io.kind() == std::io::ErrorKind::WouldBlock
+            );
+            if !would_block {
+                return Err(AdapterError::Unavailable {
+                    detail: format!("failed to flush Wayland socket after CTM commit: {err}"),
+                });
+            }
+        }
         Ok(())
     }
 
@@ -1735,6 +1760,56 @@ mod tests {
         fx.stop();
     }
 
+    /// `apply` and `reset` must flush the Wayland socket immediately, without
+    /// waiting for a later `pump()` / `roundtrip()`.
+    ///
+    /// `wayland-backend`'s pure-Rust client constructs `BufferedSocket` with
+    /// `max_buffer_size = None`, so an unflushed commit stays in user space
+    /// until the daemon's next `reassert` pass (default 300 s), then floods the
+    /// compositor with an entire fade's worth of commits in one burst.
+    #[test]
+    fn hyland_apply_and_reset_flush_without_pump() {
+        let mut fx = FakeCompositor::start(2, 4, &["DP-1", "DP-2"]);
+        let mut be = adapter_over(&fx);
+
+        let wait_for = |fx: &FakeCompositor, pred: fn(&[Recorded]) -> bool| -> Vec<Recorded> {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            loop {
+                let recorded = fx.recorded();
+                if pred(&recorded) || std::time::Instant::now() >= deadline {
+                    return recorded;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+
+        be.apply(&warm()).expect("apply one warm frame");
+        // Deliberately NO `be.pump()` here.
+        let after_apply = wait_for(&fx, |r| commits(r) >= 1 && sets(r).len() >= 2);
+        assert_eq!(
+            sets(&after_apply).len(),
+            2,
+            "both output writes must hit the socket without pump(): {after_apply:?}"
+        );
+        assert_eq!(
+            commits(&after_apply),
+            1,
+            "the commit must hit the socket without pump(): {after_apply:?}"
+        );
+
+        be.reset();
+        // Deliberately NO `be.pump()` here either.
+        let after_reset = wait_for(&fx, |r| r.contains(&Recorded::Destroy));
+        assert_eq!(
+            after_reset.last(),
+            Some(&Recorded::Destroy),
+            "destroy must hit the socket without pump(): {after_reset:?}"
+        );
+
+        drop(be);
+        fx.stop();
+    }
+
     /// `destroy` takes **zero arguments** and reaches the server as its own request.
     ///
     /// This test exists to pin a trap: the pre-0.31 idiom `mgr.destroy(&qh, ())` does not
@@ -2079,6 +2154,10 @@ mod tests {
         let mut be =
             HyprlandBackend::from_connection(conn).expect("from_connection as the second binder");
         assert_eq!(be.manager_version(), 2);
+        assert!(
+            be.is_blocked(),
+            "a second binder that received `blocked` must report is_blocked()"
+        );
 
         let rx = be.events();
         let seen: Vec<BackendEvent> = rx.try_iter().collect();
@@ -2160,6 +2239,10 @@ mod tests {
             be.manager_version(),
             2,
             "a v1 manager can never receive `blocked` (since=2) and would be blocked SILENTLY and forever"
+        );
+        assert!(
+            !be.is_blocked(),
+            "the sole binder must not report is_blocked()"
         );
         assert_eq!(
             be.capability(),

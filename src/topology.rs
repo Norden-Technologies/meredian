@@ -69,10 +69,10 @@ use serde::Deserialize;
 /// compositor.
 pub const HYPRCTL: &str = "hyprctl";
 
-/// Exactly the arguments, in order. `monitors -j` and **not** `monitors all -j`: the active
-/// set is the live set, and `mirrorOf` on a disabled monitor describes a mirror that is not
-/// currently showing anything.
-pub const MONITORS_ARGS: &[&str] = &["monitors", "-j"];
+/// Exactly the arguments, in order. `monitors all -j` rather than `monitors -j`:
+/// on Hyprland 0.57.2 plain `monitors -j` omits mirroring monitors, hiding
+/// `mirrorOf` completely.
+pub const MONITORS_ARGS: &[&str] = &["monitors", "all", "-j"];
 
 // ---------------------------------------------------------------------------
 // Availability — the difference between "no mirrors" and "I could not look"

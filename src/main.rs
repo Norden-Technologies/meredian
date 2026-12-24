@@ -531,6 +531,15 @@ fn run_reset(args: &[std::ffi::OsString]) -> ExitCode {
         _ => {
             match hyprland_backend_concrete() {
                 Some(mut backend) => {
+                    if backend.is_blocked() {
+                        if !quiet {
+                            eprintln!(
+                                "meredian: another client already owns the CTM; cannot reset it \
+                                 from here"
+                            );
+                        }
+                        return reset_exit_code(false);
+                    }
                     backend.reset(); // -> mgr.destroy(); the vendored XML guarantees identity on all outputs
                     if !quiet {
                         println!(
@@ -2045,6 +2054,15 @@ fn print_report(report: &probe::ProbeReport, chosen: &ChosenCapability) {
             "meredian: to enable it, run this yourself (meredian never changes your compositor):"
         );
         eprintln!("meredian:   {remediation}");
+        if remediation == probe::REMEDIATION_NON_SHADER_CM {
+            eprintln!(
+                "meredian:   (Lua config: hyprctl eval 'hl.config({{ render = {{ non_shader_cm = 1 }} }})')"
+            );
+        } else if remediation == probe::REMEDIATION_INTEROP {
+            eprintln!(
+                "meredian:   (Lua config: hyprctl eval 'hl.config({{ render = {{ non_shader_cm_interop = 2 }} }})')"
+            );
+        }
     }
     for note in &report.notes {
         eprintln!("meredian: note: {note}");
