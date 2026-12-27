@@ -1,0 +1,99 @@
+name: Nix Binary Cache & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      REPO_NAME: meredian
+      CACHIX_CACHE: ${{ vars.CACHIX_CACHE }}
+      CACHIX_AUTH_TOKEN: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      ATTIC_ENDPOINT: ${{ secrets.ATTIC_ENDPOINT }}
+      ATTIC_CACHE: ${{ vars.ATTIC_CACHE }}
+      ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: DeterminateSystems/nix-installer-action@v23
+
+      - uses: DeterminateSystems/magic-nix-cache-action@v15
+        continue-on-error: true
+
+      - name: Setup Cachix (optional)
+        if: ${{ env.CACHIX_AUTH_TOKEN != '' && env.CACHIX_CACHE != '' }}
+        uses: cachix/cachix-action@v17
+        with:
+          name: ${{ env.CACHIX_CACHE }}
+          authToken: ${{ env.CACHIX_AUTH_TOKEN }}
+
+      - name: Build Nix package
+        id: nix
+        run: |
+          out="$(nix build .#default --no-link --print-out-paths -L)"
+          echo "out=$out" >> "$GITHUB_OUTPUT"
+          echo "Built: $out"
+          ls -lh "$out/bin"
+
+      - name: Push to Attic binary cache (optional)
+        if: ${{ env.ATTIC_TOKEN != '' && env.ATTIC_ENDPOINT != '' && env.ATTIC_CACHE != '' }}
+        env:
+          OUT_PATH: ${{ steps.nix.outputs.out }}
+        run: |
+          nix shell nixpkgs#attic-client -c bash -c '
+            set -euo pipefail
+            attic login --set-default ci "$ATTIC_ENDPOINT" "$ATTIC_TOKEN"
+            attic use "$ATTIC_CACHE"
+            attic push "$ATTIC_CACHE" "$OUT_PATH"
+          '
+
+      - name: Package release and portable Nix cache
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          OUT_PATH: ${{ steps.nix.outputs.out }}
+        run: |
+          mkdir -p dist nix-cache
+          tar -C "$OUT_PATH/bin" -czf "dist/${REPO_NAME}-x86_64-linux.tar.gz" .
+          printf '%s\n' "$OUT_PATH" > "dist/${REPO_NAME}-store-path.txt"
+          nix copy --no-check-sigs --to "file://$PWD/nix-cache?compression=zstd" "$OUT_PATH"
+          tar -C nix-cache --zstd -cf "dist/${REPO_NAME}-nix-cache-x86_64-linux.tar.zst" .
+          [ -f flake.lock ] && cp flake.lock "dist/${REPO_NAME}-flake.lock"
+          (cd dist && sha256sum * > SHA256SUMS)
+          ls -lh dist
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name != 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
+            tag="${{ github.ref_name }}"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" dist/* --clobber
+            else
+              gh release create "$tag" dist/* --title "$REPO_NAME $tag" --generate-notes
+            fi
+          else
+            tag="latest"
+            if gh release view "$tag" >/dev/null 2>&1; then
+              gh release upload "$tag" dist/* --clobber
+            else
+              gh release create "$tag" dist/* \
+                --title "$REPO_NAME (latest main)" \
+                --notes "Rolling Nix build from ${{ github.sha }}. Includes compiled binaries and a portable Zstd Nix binary cache archive." \
+                --prerelease --latest=false
+            fi
+          fi
